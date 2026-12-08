@@ -1,3 +1,4 @@
+import { observeAppOperation } from './appJournal'
 import { SocialLogin } from '@capgo/capacitor-social-login'
 import type { CalendarStatus } from '../core/extras'
 import { recurringEntries } from '../core/export/ics'
@@ -132,7 +133,12 @@ async function failedCalendar(issue: CalendarStatus['issue'], stillCurrent: () =
 export async function refreshCalendar(): Promise<boolean> {
   const st = useApp.getState()
   if (!st.settings.integrations.googleCalendar) return false
-  if (st.local.extras?.deviceCalendar?.enabled) return (await import('./deviceCalendar')).refreshDeviceCalendar()
+  if (st.local.extras?.deviceCalendar?.enabled) return observeAppOperation('device-calendar',
+    async () => (await import('./deviceCalendar')).refreshDeviceCalendar(), result => result ? 'ok' : 'incomplete')
+  return observeAppOperation('google-calendar', refreshGoogleCalendar, result => result ? 'ok' : 'incomplete')
+}
+
+async function refreshGoogleCalendar(): Promise<boolean> {
   const request = ++readGeneration
   const auth = authGeneration
   const source = calendarSourceRevision()
@@ -169,6 +175,10 @@ function eventId(date: DateStr, id: string): string {
 export async function writeAnkerBlocks(): Promise<boolean> {
   const st = useApp.getState()
   if (!st.settings.integrations.writeCalendar) return false
+  return observeAppOperation('calendar-write', () => writeOwnCalendar(st), result => result ? 'ok' : 'incomplete')
+}
+
+async function writeOwnCalendar(st: ReturnType<typeof useApp.getState>): Promise<boolean> {
   const token = storedToken()
   const request = ++writeGeneration
   const auth = authGeneration

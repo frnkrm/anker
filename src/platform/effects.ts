@@ -1,3 +1,4 @@
+import { recordAppDiagnostic } from './appJournal'
 import { App } from '@capacitor/app'
 import { coalesceAsync } from '../core/coalesced'
 import { widgetSnapshot } from '../core/widget'
@@ -74,8 +75,11 @@ let notificationSetup: Promise<void> = Promise.resolve()
 let replanRequested = false
 
 /** Fehler einer Erweiterung dürfen die übrigen Abgleiche nicht abbrechen. Keine privaten Fehlerdetails loggen. */
-async function attempt(label: string, work: () => Promise<unknown>): Promise<void> {
-  try { await work() } catch { console.warn(`[Anker] ${label} konnte noch nicht aktualisiert werden.`) }
+async function attempt(label: string, work: () => Promise<unknown>, diagnosticArea?: string): Promise<void> {
+  try { await work() } catch {
+    if (diagnosticArea) recordAppDiagnostic('failed', diagnosticArea)
+    console.warn(`[Anker] ${label} konnte noch nicht aktualisiert werden.`)
+  }
 }
 
 const localEffects = coalesceAsync(async () => {
@@ -86,16 +90,17 @@ const localEffects = coalesceAsync(async () => {
   if (replan) {
     await notificationSetup
     if (isNative()) {
-      await attempt('Erinnerungseinrichtung', setupNotifications)
-      await attempt('Erinnerungsrückmeldung', drainActions)
+      await attempt('Erinnerungseinrichtung', setupNotifications, 'reminder-setup')
+      await attempt('Erinnerungsrückmeldung', drainActions, 'reminder-action')
     }
-    await attempt('Erinnerungsplanung', rescheduleAll)
+    await attempt('Erinnerungsplanung', rescheduleAll, 'reminder-schedule')
     // syncAlarm führt seinen sichtbaren Fehlerstatus selbst, auch für direkte Aufrufer.
     try { await syncAlarm() } catch {
+      recordAppDiagnostic('failed', 'alarm')
       useApp.getState().setAlarmStatus({ ok: false, message: 'Der Wecker konnte nicht geplant werden.' })
     }
   }
-  await attempt('Widget', updateWidget)
+  await attempt('Widget', updateWidget, 'widget')
 })
 
 /** Ein einziger lokaler/native Abgleich, Änderungen währenddessen landen im nächsten Durchlauf. */
@@ -114,7 +119,7 @@ export function startEffects(extra: { sync?: () => Promise<void> } = {}) {
   const foregroundRelay = coalesceAsync(async () => {
     if (!isNative() || !useApp.getState().settings.onboarded
       || (typeof document !== 'undefined' && document.visibilityState !== 'visible')) return
-    await attempt('PC-Relay-Freigabe', refreshPcRelayAuthorizationIfNeeded)
+    await attempt('PC-Relay-Freigabe', refreshPcRelayAuthorizationIfNeeded, 'pc')
     await attempt('Gewählte tägliche Nachtmessung', reconcileDailyMeasurement)
   })
   // Optionale Dienste dürfen eine neue lokale Weckerplanung nicht auf ihre Netzantwort warten lassen.

@@ -1,3 +1,4 @@
+import { readAppDiagnosticJournal } from './appJournal'
 import { App } from '@capacitor/app'
 import { version } from '../../package.json'
 import type { DiagnosticExportInput } from '../core/diagnostics'
@@ -6,7 +7,7 @@ import { BedtimeNative } from './bedtimePrompt'
 import { AnkerNative, isNative } from './native'
 
 export interface DiagnosticRead {
-  input: DiagnosticExportInput
+  input: DiagnosticExportInput & { appJournal?: ReturnType<typeof readAppDiagnosticJournal> }
   capturedAt: number
   unavailable: ('alarm' | 'bedtime' | 'journal' | 'pc')[]
 }
@@ -26,7 +27,7 @@ export async function readDiagnostics(sourceFingerprint: string, includePc = fal
   const unavailable: DiagnosticRead['unavailable'] = []
   const journalUnavailable = { version: 1, available: false, retentionDays: 7, maxEntries: 800, events: [] }
   const app: DiagnosticExportInput['app'] = { version, platform: isNative() ? 'android' : 'web', sourceFingerprint }
-  if (!isNative()) return { input: { app, settings: useApp.getState().settings, journal: journalUnavailable }, capturedAt: Date.now(), unavailable }
+  if (!isNative()) return { input: { app, appJournal: readAppDiagnosticJournal(), settings: useApp.getState().settings, journal: journalUnavailable }, capturedAt: Date.now(), unavailable }
   const optional = async <T>(key: DiagnosticRead['unavailable'][number], read: () => Promise<T>): Promise<T | undefined> => {
     try { return await bounded(read) } catch { unavailable.push(key); return undefined }
   }
@@ -40,7 +41,7 @@ export async function readDiagnostics(sourceFingerprint: string, includePc = fal
   // Die Statusleser können selbst einen Zustandswechsel protokollieren. Das Journal zuletzt flushen.
   const journal = await optional('journal', () => AnkerNative.getDiagnosticJournal())
   return {
-    input: { app, settings: useApp.getState().settings, journal: journal ?? journalUnavailable, alarmDiagnostics, bedtimeStatus, unavailable, ...(includePc ? { pcStatus } : {}) },
+    input: { app, appJournal: readAppDiagnosticJournal(), settings: useApp.getState().settings, journal: journal ?? journalUnavailable, alarmDiagnostics, bedtimeStatus, unavailable, ...(includePc ? { pcStatus } : {}) },
     capturedAt: Date.now(), unavailable,
   }
 }

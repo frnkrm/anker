@@ -1,5 +1,23 @@
 # Anker 2.0: Implementierungsplan
 
+## 08.12.2026: Freiwillige Diagnose im Alltag
+
+Der neue Eintrag **Mehr → Diagnose teilen** ergänzt das Android-Journal, statt
+einen zweiten Wecker- oder Backup-Pfad einzuführen. Nach einer lokalen Wahl
+erfasst ein eigener App-Verlauf fest definierte Ereigniscodes für Start und
+Sichtbarkeit, grobe App-Bereiche, JavaScript-Fehler, Speichervorgänge,
+Arbeitszeitaktionen sowie Kalender-/Synchronisationsergebnisse. Ein fehlender
+Kalenderabschluss ist nicht automatisch ein Fehler. Fehlermeldungen, Stacks,
+Pfade, Kennungen und Nutzinhalte werden nicht übernommen.
+
+Das App-Journal ist nicht synchronisiert, auf sieben Tage und 400 Einträge
+begrenzt und kann ausgeschaltet und gelöscht werden. Der manuelle
+Schnellexport enthält sieben Tage App-, Wecker-, Schlafhinweis-, Erinnerungs-
+und Systemdiagnose. Settings, Nachtmessung und PC-Status sind nicht Teil
+dieser Vorauswahl; die bisherige manuelle Auswahl bleibt erhalten.
+Keine Android-Versionsnummer, Signatur oder Play-Veröffentlichung geändert.
+Automatisierte Abnahme und echter Android-Test sind getrennt zu behandeln.
+
 ## Aktuell19.11.: Code18 intern verfügbar – Auftrag abgeschlossen
 
 Nach ausdrücklicher Nutzerfreigabe über die bereits angemeldete Play Console

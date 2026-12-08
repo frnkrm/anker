@@ -1,3 +1,4 @@
+import { recordAppDiagnostic } from './appJournal'
 import { alarmPlanningStatus, buildAlarmConfig, type AlarmPlanningStatus } from '../core/alarm'
 import { coalesceAsync } from '../core/coalesced'
 import { useApp, today } from '../state/store'
@@ -25,6 +26,7 @@ const reconcileAlarm = coalesceAsync(async () => {
     const current = useApp.getState()
     if (current.settings !== st.settings || current.days !== st.days || today() !== date) continue
     if (status.ok) status.configurationKey = JSON.stringify(buildAlarmConfig(st.settings, st.days, date))
+    if (!status.ok) recordAppDiagnostic('failed', 'alarm')
     current.setAlarmStatus(status)
     return
   }

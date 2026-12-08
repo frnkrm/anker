@@ -488,6 +488,39 @@ test('Native Diagnose teilt nur gewählte Logzeiten und sichere Einstellungen oh
   expect(await stored(page)).toEqual(before)
 })
 
+test('Schnelldiagnose nimmt sieben Tage und gibt nur einen lokalen Anhang an Teilen', async ({ page }) => {
+  await nativeBedtime(page, { granted: true, daytime: true, diagnostics: true })
+  await page.goto('/mehr')
+  await page.getByRole('link', { name: 'Diagnose teilen', exact: true }).click()
+  await page.getByRole('button', { name: 'App-Verlauf einschalten' }).click()
+  await expect(page.getByRole('button', { name: 'Diagnose der letzten 7 Tage teilen' })).toBeEnabled()
+  await page.evaluate(() => {
+    window.dispatchEvent(new ErrorEvent('error', { message: 'PRIVATE_JS_MESSAGE', filename: 'https://local/PRIVATE_URL',
+      error: new Error('PRIVATE_STACK') }))
+  })
+  const before = (await probe(page)).calls.length
+  await page.getByRole('button', { name: 'Diagnose der letzten 7 Tage teilen' }).click()
+  await expect(page.getByText('Diagnosedatei erstellt. Im Teilen-Menü entscheidest du selbst, wohin sie geht.')).toBeVisible()
+  const calls = (await probe(page)).calls.slice(before)
+  const write = calls.find(call => call.method === 'Filesystem.writeFile')!.options
+  expect(calls.find(call => call.method === 'Share.share')?.options.files).toEqual([`file:///cache/${String(write.path)}`])
+  const json = Buffer.from(String(write.data), 'base64').toString('utf8')
+  const report = JSON.parse(json) as DiagnosticExport
+  expect(report.manifest.selection.to - report.manifest.selection.from).toBe(7 * 86_400_000)
+  expect(report.logs.some(event => event.category === 'bedtime')).toBe(true)
+  expect(report.manifest.selection.categories).not.toContain('measurement')
+  expect(report.manifest.selection.categories).not.toContain('pc')
+  expect(report.appJournal).toMatchObject({ status: 'recording', events: expect.arrayContaining([
+    expect.objectContaining({ code: 'enabled', area: 'app' }),
+    expect.objectContaining({ code: 'js_error', area: 'diagnostics' }),
+  ]) })
+  expect(report).not.toHaveProperty('settings')
+  expect(json).not.toContain('PRIVATE_')
+  await page.getByRole('button', { name: 'Aufzeichnung stoppen und App-Verlauf löschen' }).click()
+  await expect(page.getByRole('button', { name: 'App-Verlauf einschalten' })).toBeVisible()
+  expect(await page.evaluate(() => localStorage.getItem('anker.diagnostics.app.v1'))).toBeNull()
+})
+
 for (const measurementActive of [true, false]) test(`Einschlaffrage benötigt echte native Messung: ${measurementActive}`, async ({ page }) => {
   await nativeBedtime(page, { onset: true, measurementActive })
   await page.evaluate(() => {

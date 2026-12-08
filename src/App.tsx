@@ -1,3 +1,5 @@
+import { diagnosticArea } from './core/diagnostics/appJournal'
+import { recordAppDiagnostic } from './platform/appJournal'
 import { App as CapApp } from '@capacitor/app'
 import { lazy, Suspense, useEffect, useEffectEvent, useState } from 'react'
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router'
@@ -139,6 +141,12 @@ function QuickThought() {
   return <InboxSheet open onClose={() => nav('/', { replace: true })} />
 }
 
+function AppDiagnosticNavigation() {
+  const area = diagnosticArea(useLocation().pathname)
+  useEffect(() => { recordAppDiagnostic('screen', area) }, [area])
+  return null
+}
+
 function GeofenceLifecycle() {
   useGeofenceLifecycle()
   return null
@@ -193,6 +201,7 @@ export default function App() {
       .load()
       .then(() => {
         if (!active) return
+        recordAppDiagnostic('load_ok', 'storage')
         setLoading(false)
         listenForAuthLinks()
         startEffects({
@@ -210,7 +219,7 @@ export default function App() {
           },
         })
       })
-      .catch(() => { if (active) { setLoading(false); setLoadError(true) } })
+      .catch(() => { if (active) { recordAppDiagnostic('load_failed', 'storage'); setLoading(false); setLoadError(true) } })
     return () => { active = false }
   }, [attempt])
 
@@ -220,6 +229,7 @@ export default function App() {
   return (
     <BrowserRouter>
       <NativeBridge />
+      <AppDiagnosticNavigation />
       <GeofenceLifecycle />
       <GuidanceRuntime />
       <Shell>

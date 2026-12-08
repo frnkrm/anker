@@ -1,3 +1,4 @@
+import { projectAppJournal } from './appJournal'
 import type { GuidancePreferences } from '../guidance/types'
 import type { Settings } from '../types'
 import { DIAGNOSTIC_CATEGORIES, DIAGNOSTIC_SETTINGS_GROUPS,
@@ -50,6 +51,7 @@ const EVENT_CODES: Readonly<Record<DiagnosticCategory, ReadonlySet<string>>> = {
   bedtime: new Set(['scheduled', 'schedule_failed', 'due_received', 'due_rejected', 'due_accepted', 'overlay_requested', 'overlay_attached',
     'foreground_requested', 'foreground_confirmed', 'foreground_unconfirmed', 'foreground_failed', 'stopped', 'acknowledged', 'session_skipped', 'session_error', 'app_paused', 'quiet_scheduled', 'quiet_posted', 'quiet_deferred', 'quiet_snoozed', 'quiet_stopped', 'quiet_expired', 'quiet_source_rejected']),
   system: new Set(['reconcile', 'journal_dropped']),
+  app: new Set(), // The App journal is projected separately; not a native event source.
   reminder: new Set(['scheduled', 'delivered', 'delivery_rejected', 'action_accepted', 'action_rejected']),
   pc: new Set(['connected', 'disconnected', 'ack_accepted', 'ack_rejected']),
   measurement: new Set(['start_requested', 'sampling_started', 'input_summary', 'morning_window', 'screen_lock', 'sleep_estimated', 'stopped', 'error', 'interrupted', 'triggered', 'finished']),
@@ -193,23 +195,24 @@ const WARNINGS = [
 export function makeDiagnosticExport(input: DiagnosticExportInput, choice: DiagnosticExportSelection, nowMs = Date.now()): DiagnosticExport {
   if (!timestamp(nowMs)) throw new Error('Der Exportzeitpunkt ist nicht gültig.')
   const selection = normalizeSelection(choice)
+  const nativeRequested = selection.categories.some(category => category !== 'app')
   const source = object(input.journal) ? input.journal : undefined
   const unavailable = source === undefined || source.available === false
   const available = !unavailable && source.version === 1 && source.retentionDays === 7 && source.maxEntries === 800 && Array.isArray(source.events)
   const journal: DiagnosticExport['manifest']['journal'] = {
-    availability: selection.categories.length === 0 ? 'not-requested' : unavailable ? 'unavailable' : available ? 'available' : 'unsupported',
+    availability: !nativeRequested ? 'not-requested' : unavailable ? 'unavailable' : available ? 'available' : 'unsupported',
     retentionDays: 7, maxEntries: 800, invalidEvents: 0, truncatedEvents: 0, futureTimestampEvents: 0, unrecognizedCodes: 0,
   }
   if (available && integer(source.droppedEvents) && source.droppedEvents >= 0) journal.droppedEvents = source.droppedEvents
   if (available && integer(source.pendingEvents) && source.pendingEvents >= 0) journal.pendingEvents = source.pendingEvents
   const logs: DiagnosticEvent[] = []
-  if (available && selection.categories.length) {
+  if (available && nativeRequested) {
     const raw = source.events as unknown[]
     journal.truncatedEvents = Math.max(0, raw.length - MAX_INPUT_ENTRIES)
     const seen = new Set<number>()
     for (const row of raw.slice(-MAX_INPUT_ENTRIES)) {
       if (!object(row) || !integer(row.seq) || row.seq < 1 || !timestamp(row.at) || !integer(row.elapsedMs) || row.elapsedMs < 0
-        || !DIAGNOSTIC_CATEGORIES.includes(row.category as DiagnosticCategory) || typeof row.code !== 'string' || !object(row.details)
+        || row.category === 'app' || !DIAGNOSTIC_CATEGORIES.includes(row.category as DiagnosticCategory) || typeof row.code !== 'string' || !object(row.details)
         || seen.has(row.seq)) { journal.invalidEvents++; continue }
       seen.add(row.seq)
       if (!selection.categories.includes(row.category as DiagnosticCategory)) continue
@@ -222,7 +225,7 @@ export function makeDiagnosticExport(input: DiagnosticExportInput, choice: Diagn
   }
   logs.sort((a, b) => a.seq - b.seq)
   journal.truncatedEvents += Math.max(0, logs.length - MAX_ENTRIES)
-  if ((selection.categories.length && !available) || journal.invalidEvents > 0 || journal.truncatedEvents > 0
+  if ((nativeRequested && !available) || journal.invalidEvents > 0 || journal.truncatedEvents > 0
     || (journal.droppedEvents ?? 0) > 0 || (journal.pendingEvents ?? 0) > 0) journal.incomplete = true
   const version = /^\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?$/.test(input.app.version) ? input.app.version : 'unknown'
   const app: DiagnosticExport['app'] = { name: 'Anker', version, platform: input.app.platform === 'android' ? 'android' : 'web' }
@@ -233,8 +236,17 @@ export function makeDiagnosticExport(input: DiagnosticExportInput, choice: Diagn
       settingsGroups: DIAGNOSTIC_SETTINGS_GROUPS.filter(group => !selection.settingsGroups.includes(group)) }, journal, warnings: WARNINGS },
     logs: logs.slice(-MAX_ENTRIES) }
   const unavailableSources = (['alarm', 'bedtime', 'journal', 'pc'] as const).filter(source => input.unavailable?.includes(source)
-    && (source === 'journal' ? selection.categories.length > 0 : selection.includeCurrentStatus
+    && (source === 'journal' ? nativeRequested : selection.includeCurrentStatus
       && (selection.categories.includes(source) || source === 'alarm' && selection.categories.some(category => category === 'system' || category === 'reminder'))))
+  if (selection.categories.includes('app')) {
+    const appJournal = projectAppJournal(input.appJournal, nowMs)
+    result.appJournal = {
+      status: !object(input.appJournal) ? 'unavailable' : appJournal.enabled ? 'recording' : 'disabled',
+      storageFailed: !object(input.appJournal) || input.appJournal.storageFailed === true,
+      overflow: appJournal.overflow,
+      events: appJournal.events.filter(event => event.at >= selection.from && event.at <= selection.to),
+    }
+  }
   if (unavailableSources.length) result.manifest.unavailableSources = unavailableSources
   if (selection.settingsGroups.length && input.settings) result.settings = selectSettings(input.settings, selection.settingsGroups)
   if (selection.includeCurrentStatus) result.runtime = currentRuntime(input, selection.categories)

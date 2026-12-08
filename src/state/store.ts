@@ -1,3 +1,4 @@
+import { recordAppDiagnostic } from '../platform/appJournal'
 import { create } from 'zustand'
 import { normaliseFunctionFavorites } from '../core/functionSearch'
 import { assistanceAllowed, taskAssistanceRevision, type TaskSuggestionExpectation } from '../core/assistance'
@@ -196,7 +197,10 @@ let repo: Repository
 // SQLite writes and reloads must observe the same order as the optimistic store updates.
 let persistence: Promise<void> = Promise.resolve()
 function persist<T>(write: () => Promise<T>): Promise<T> {
-  const next = persistence.then(write)
+  const next = persistence.then(write).catch((error: unknown) => {
+    recordAppDiagnostic('operation_failed', 'storage')
+    throw error
+  })
   persistence = next.then(() => undefined, () => undefined)
   return next
 }
@@ -316,16 +320,24 @@ function stampTaskChanges<T extends InboxItem | WorkTask>(before: readonly T[], 
 }
 
 /** Arbeitsintervalle und ihre Rücknahme erst nach gemeinsam erfolgreichem Commit veröffentlichen. */
-function changeWork(edit: (local: LocalData) => LocalData, undoable = false): Promise<void> {
+type WorkDiagnosticArea = 'work-start' | 'work-stop' | 'break-start' | 'break-end' | 'work-edit'
+function changeWork(area: WorkDiagnosticArea, edit: (local: LocalData) => LocalData, undoable = false): Promise<void> {
   return atomic(async () => {
     const before = useApp.getState()
     const local = edit(structuredClone(before.local))
     assertWorkChanges(before.local.workSessions, local.workSessions, Date.now())
-    if (JSON.stringify(local) === JSON.stringify(before.local)) return
+    if (JSON.stringify(local) === JSON.stringify(before.local)) {
+      recordAppDiagnostic('unchanged', area)
+      return
+    }
     const workUndo = undoable ? { before: structuredClone(before.local.workSessions), revision: JSON.stringify(local.workSessions) } : undefined
     await repo.put('meta', 'local', sourceLocal(local))
     useApp.setState({ local, workUndo })
+    recordAppDiagnostic('saved', area)
     changed()
+  }).catch((error: unknown) => {
+    recordAppDiagnostic('save_failed', area)
+    throw error
   })
 }
 
@@ -1562,11 +1574,11 @@ export const useApp = create<AppState>()((set, get) => ({
 
   async workStart(i = {}) {
     const at = i.at ?? Date.now()
-    await changeWork((local) => ({ ...local, workSessions: startSession(local.workSessions, { id: randomId(), date: today(), at, kind: i.kind, label: i.label, commitmentId: i.commitmentId }) }))
+    await changeWork('work-start', (local) => ({ ...local, workSessions: startSession(local.workSessions, { id: randomId(), date: today(), at, kind: i.kind, label: i.label, commitmentId: i.commitmentId }) }))
   },
 
   async workStop(at = Date.now()) {
-    await changeWork((local) => {
+    await changeWork('work-stop', (local) => {
       const open = local.workSessions.find((session) => session.endAt === undefined)
       const commitments = open?.commitmentId ? local.commitments.map((c) => (c.id === open.commitmentId && c.routeMode === 'none' ? { ...c, backAt: at } : c)) : local.commitments
       return { ...local, commitments, workSessions: stopSession(local.workSessions, at) }
@@ -1574,15 +1586,15 @@ export const useApp = create<AppState>()((set, get) => ({
   },
 
   async workBreakStart(at = Date.now()) {
-    await changeWork((local) => ({ ...local, workSessions: startBreak(local.workSessions, randomId(), at) }))
+    await changeWork('break-start', (local) => ({ ...local, workSessions: startBreak(local.workSessions, randomId(), at) }))
   },
 
   async workBreakEnd(at = Date.now()) {
-    await changeWork((local) => ({ ...local, workSessions: endBreak(local.workSessions, at) }))
+    await changeWork('break-end', (local) => ({ ...local, workSessions: endBreak(local.workSessions, at) }))
   },
 
   async editWork(fn) {
-    await changeWork((local) => ({ ...local, workSessions: fn(local.workSessions) }), true)
+    await changeWork('work-edit', (local) => ({ ...local, workSessions: fn(local.workSessions) }), true)
   },
 
   async undoWork() {

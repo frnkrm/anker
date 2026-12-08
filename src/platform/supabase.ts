@@ -1,3 +1,4 @@
+import { observeAppOperation } from './appJournal'
 import { App } from '@capacitor/app'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { APP_ID } from '../../app.config'
@@ -85,6 +86,12 @@ const syncMeta = (value: SyncMeta): SyncMeta => ({ ...value, ...(value.error ? {
 
 /** Lädt geänderte Datensätze hoch und holt neue vom Server (last-write-wins pro Datensatz). */
 export async function syncNow(options: { manual?: boolean } = {}): Promise<SyncMeta> {
+  if (!options.manual && (syncBlocked || !useApp.getState().settings.integrations.sync)) return {}
+  const startedAt = Date.now()
+  return observeAppOperation('sync', () => runSync(options), result => result.error ? 'failed' : (result.lastSync ?? -1) >= startedAt ? 'ok' : 'incomplete')
+}
+
+async function runSync(options: { manual?: boolean }): Promise<SyncMeta> {
   const generation = syncGeneration
   const accepted = () => generation === syncGeneration && (options.manual === true || !syncBlocked && useApp.getState().settings.integrations.sync === true)
   const stopped = (meta: SyncMeta): SyncMeta => options.manual ? { ...meta, error: 'Sync wurde beendet. Deine lokalen Daten bleiben erhalten.' } : meta
