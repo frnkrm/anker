@@ -6,19 +6,19 @@ Dieser Zweig enthält den lokalen Diagnoseexport. Keine Play-Freigabe, keine
 ## Ausgangslage
 
 - Die installierte Play-App behält ihre Paketkennung `de.frnkrm.anker.mobile`.
-- Zuletzt belegt: Code 18 (1.5.0-rc.4) war am 19.11.2026 intern verfügbar.
-  Vor der Versionsbindung in der Play Console den internen Track und den
-  höchsten bereits verwendeten Versionscode im App Bundle Explorer frisch
-  prüfen. Code 19 ist nur dann der Kandidat, wenn 18 weiterhin der höchste
-  Code ist. Dieser Zweig reserviert keinen Versionscode.
+- Franky hat am 08.12.2026 den höchsten bereits verwendeten Play-
+  Versionscode als 18 bestätigt. Dieser Quellzweig bindet daher Code 19 /
+  1.5.0-rc.5. Das reserviert und veröffentlicht nichts in Google Play.
+  Vor einem späteren Upload die aktuelle Bundle-Historie und den internen
+  Track erneut abgleichen; bei einer Kollision anhalten.
 - Die vorhandenen Code-18-Prüf- und Uploadworkflows sind an alte Quellen,
   Artefakte und Prüfwerte gebunden. Nicht für diesen Zweig wiederholen.
   Der manuelle Android-Updateworkflow baut eine APK, kein Play-AAB.
 
 ## Freigabekette für den nächsten Build
 
-1. Diagnosen-Zweig per CI prüfen und Versionscode nach Play-Readback binden.
-   Versionswerte in Android, Web-Build und Capacitor gemeinsam halten.
+1. Diesen Code-19-Stand auf dem Diagnose-Zweig per CI prüfen. Android und
+   Web-Build verwenden 1.5.0-rc.5; Paketkennung und Signing bleiben erhalten.
 2. Neuer unveränderlicher App-Commit mit eigenem grünen CI-Beleg.
    Einen neuen AAB-Prüflauf nach dem bestehenden Prepare/Sign/Verify-Muster
    mit exakt dieser Quelle und der neuen Version binden. Keine historischen
